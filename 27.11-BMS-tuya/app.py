@@ -109,10 +109,8 @@ _alerts_state: Dict[str, Any] = {
 
 def _parse_map_statuses(payload: Any) -> tuple[str, bool, bool, Optional[str]]:
     """
-    Парсить публічний знімок статусів мапи тривог по районах та громадах.
-    - 'red': червоний рівень у Полтавському р-ні / м. Полтава або тривога по всій області
-    - 'yellow': жовтий (частковий) рівень у Полтавському р-ні або тривога в сусідніх районах
-    - 'none': немає тривоги
+    Парсить публічний знімок статусів мапи тривог (vadimklimenko.com/map/statuses.json).
+    Читає точне поле alert_level ('yellow' | 'red') для Полтавського району та області.
     """
     states = payload.get("states", {}) if isinstance(payload, dict) else {}
     poltava_obl = states.get("Полтавська область") or {}
@@ -120,52 +118,47 @@ def _parse_map_statuses(payload: Any) -> tuple[str, bool, bool, Optional[str]]:
         return "none", False, False, None
 
     oblast_enabled = bool(poltava_obl.get("enabled", False))
+    oblast_level = str(poltava_obl.get("alert_level") or "").lower()
     changed_ts = poltava_obl.get("enabled_at") or poltava_obl.get("disabled_at")
-    districts = poltava_obl.get("districts") or {}
 
+    districts = poltava_obl.get("districts") or {}
     poltava_raion = districts.get("Полтавський район") or {}
+
     district_enabled = (
         bool(poltava_raion.get("enabled", False))
         if isinstance(poltava_raion, dict)
         else False
     )
-    district_type = (
-        str(poltava_raion.get("type", "")).lower()
+    district_level = (
+        str(poltava_raion.get("alert_level") or "").lower()
         if isinstance(poltava_raion, dict)
         else ""
     )
 
-    # Перевіряємо також рівень громади (м. Полтава), якщо є у структурі
-    communities = (
-        poltava_raion.get("communities") or poltava_raion.get("hromadas") or {}
-        if isinstance(poltava_raion, dict)
-        else {}
-    )
-    poltava_city = (
-        communities.get("Полтавська територіальна громада")
-        or communities.get("м. Полтава")
-        or {}
-    )
-    city_enabled = bool(poltava_city.get("enabled", False)) if isinstance(poltava_city, dict) else False
-    city_type = str(poltava_city.get("type", "")).lower() if isinstance(poltava_city, dict) else ""
-
     if isinstance(poltava_raion, dict):
         changed_ts = poltava_raion.get("enabled_at") or changed_ts
 
-    any_other_district = False
-    if isinstance(districts, dict):
-        for d_info in districts.values():
-            if isinstance(d_info, dict) and d_info.get("enabled"):
-                any_other_district = True
+    any_other_district = any(
+        isinstance(d_info, dict) and d_info.get("enabled")
+        for d_info in districts.values()
+    )
 
-    if district_enabled or city_enabled:
-        active_type = city_type or district_type
-        # "partial" / "yellow" / "uav" = жовтий рівень; "default" / "full" / "rocket" або загальна тривога = червоний
-        if any(k in active_type for k in ("partial", "yellow", "uav", "drone")):
+    # 1. Якщо тривога активна безпосередньо у Полтавському районі — беремо його alert_level
+    if district_enabled:
+        if district_level == "yellow":
             return "yellow", True, oblast_enabled, changed_ts
-        return "red", True, oblast_enabled, changed_ts
+        if district_level == "red":
+            return "red", True, oblast_enabled, changed_ts
+        # Запасний варіант, якщо alert_level не передано
+        return ("red" if oblast_enabled else "yellow"), True, oblast_enabled, changed_ts
 
-    if oblast_enabled or any_other_district:
+    # 2. Якщо район вимкнено, але ввімкнено область загалом
+    if oblast_enabled:
+        level = "yellow" if oblast_level == "yellow" else "red"
+        return level, False, True, changed_ts
+
+    # 3. Якщо тривога лише в сусідніх районах Полтавщини
+    if any_other_district:
         return "yellow", False, True, changed_ts
 
     return "none", False, False, changed_ts
