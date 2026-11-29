@@ -15,7 +15,7 @@ if __name__ == "__main__":
     webview.create_window(
         title="Моніторинг світла — Полтава (Черга 1.1)",
         url="http://127.0.0.1:8765",
-        width=1402,
+        width=1462,
         height=903,
         min_size=(800, 620),
         background_color="#0b0f17",

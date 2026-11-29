@@ -4,6 +4,7 @@ import os
 import platform
 import re
 import struct
+import socket
 import subprocess
 import sys
 import time
@@ -34,10 +35,13 @@ app = FastAPI(title="Poltava Power Monitor")
 KYIV_TZ = ZoneInfo("Europe/Kyiv")
 MAIN_PAGE_URL = "https://www.poe.pl.ua/disconnection/power-outages/"
 POE_URL = "https://www.poe.pl.ua/customs/newgpv-info.php"
+ALERTS_MAP_URL = "https://vadimklimenko.com/map/statuses.json"
+ALERTS_FALLBACK_URL = "https://ubilling.net.ua/aerialalerts/"
 CACHE_TTL_SECONDS = 300
 
 # Налаштування датчика 220 В: WAN-адреса роутера Taurus у мережі основного роутера (192.168.1.1)
 TAURUS_WAN_IP = "192.168.1.53"
+TAURUS_WAN_MAC = "08-62-66-bc-98-3c"
 
 # Налаштування батарей: дві Keepworth (JBD Smart BMS) + зарядна станція Bluetti EB3A
 BATTERIES_CONFIG = [
@@ -91,6 +95,123 @@ _climate_state: Dict[str, Any] = {
     "battery_state": None,
     "updated_at": None,
 }
+
+_alerts_state: Dict[str, Any] = {
+    "level": "none",  # "none" (синій), "yellow" (жовтий), "red" (червоний)
+    "district_alert": False,
+    "oblast_alert": False,
+    "location": "м. Полтава (Полтавський р-н)",
+    "changed": None,
+    "updated_at": None,
+    "online": False,
+}
+
+
+def _parse_map_statuses(payload: Any) -> tuple[str, bool, bool, Optional[str]]:
+    """
+    Парсить публічний знімок статусів мапи тривог по районах та громадах.
+    - 'red': червоний рівень у Полтавському р-ні / м. Полтава або тривога по всій області
+    - 'yellow': жовтий (частковий) рівень у Полтавському р-ні або тривога в сусідніх районах
+    - 'none': немає тривоги
+    """
+    states = payload.get("states", {}) if isinstance(payload, dict) else {}
+    poltava_obl = states.get("Полтавська область") or {}
+    if not isinstance(poltava_obl, dict):
+        return "none", False, False, None
+
+    oblast_enabled = bool(poltava_obl.get("enabled", False))
+    changed_ts = poltava_obl.get("enabled_at") or poltava_obl.get("disabled_at")
+    districts = poltava_obl.get("districts") or {}
+
+    poltava_raion = districts.get("Полтавський район") or {}
+    district_enabled = (
+        bool(poltava_raion.get("enabled", False))
+        if isinstance(poltava_raion, dict)
+        else False
+    )
+    district_type = (
+        str(poltava_raion.get("type", "")).lower()
+        if isinstance(poltava_raion, dict)
+        else ""
+    )
+
+    # Перевіряємо також рівень громади (м. Полтава), якщо є у структурі
+    communities = (
+        poltava_raion.get("communities") or poltava_raion.get("hromadas") or {}
+        if isinstance(poltava_raion, dict)
+        else {}
+    )
+    poltava_city = (
+        communities.get("Полтавська територіальна громада")
+        or communities.get("м. Полтава")
+        or {}
+    )
+    city_enabled = bool(poltava_city.get("enabled", False)) if isinstance(poltava_city, dict) else False
+    city_type = str(poltava_city.get("type", "")).lower() if isinstance(poltava_city, dict) else ""
+
+    if isinstance(poltava_raion, dict):
+        changed_ts = poltava_raion.get("enabled_at") or changed_ts
+
+    any_other_district = False
+    if isinstance(districts, dict):
+        for d_info in districts.values():
+            if isinstance(d_info, dict) and d_info.get("enabled"):
+                any_other_district = True
+
+    if district_enabled or city_enabled:
+        active_type = city_type or district_type
+        # "partial" / "yellow" / "uav" = жовтий рівень; "default" / "full" / "rocket" або загальна тривога = червоний
+        if any(k in active_type for k in ("partial", "yellow", "uav", "drone")):
+            return "yellow", True, oblast_enabled, changed_ts
+        return "red", True, oblast_enabled, changed_ts
+
+    if oblast_enabled or any_other_district:
+        return "yellow", False, True, changed_ts
+
+    return "none", False, False, changed_ts
+
+async def alerts_watchdog_loop():
+    """Фонове опитування статусу тривоги для м. Полтава (Полтавський р-н) кожні 20 секунд."""
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
+                resp = await client.get(ALERTS_MAP_URL)
+                resp.raise_for_status()
+                data = resp.json()
+
+            level, district_alert, oblast_alert, changed_ts = _parse_map_statuses(data)
+            _alerts_state.update(
+                {
+                    "level": level,
+                    "district_alert": district_alert,
+                    "oblast_alert": oblast_alert,
+                    "changed": changed_ts,
+                    "updated_at": datetime.now(KYIV_TZ).strftime("%H:%M:%S"),
+                    "online": True,
+                }
+            )
+        except Exception:
+            try:
+                async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
+                    resp = await client.get(ALERTS_FALLBACK_URL)
+                    resp.raise_for_status()
+                    data = resp.json()
+                states = data.get("states", {}) if isinstance(data, dict) else {}
+                poltava = states.get("Полтавська область", {})
+                is_alert = bool(poltava.get("alertnow", False)) if isinstance(poltava, dict) else False
+                _alerts_state.update(
+                    {
+                        "level": "yellow" if is_alert else "none",
+                        "district_alert": is_alert,
+                        "oblast_alert": is_alert,
+                        "updated_at": datetime.now(KYIV_TZ).strftime("%H:%M:%S"),
+                        "online": True,
+                    }
+                )
+            except Exception:
+                _alerts_state["online"] = False
+
+        await asyncio.sleep(8)
 
 
 def load_tuya_config() -> Optional[Dict[str, Any]]:
@@ -169,29 +290,62 @@ async def tuya_watchdog_loop():
 
 def check_taurus_ping() -> bool:
     """
-    Перевіряє доступність роутера Taurus (192.168.1.53) через ICMP ping.
-    Працює без root-прав на Android (Termux), Windows (.exe) та Linux.
+    Перевіряє фізичну присутність роутера Taurus (192.168.1.53) у локальній мережі:
+    1) Пробує ICMP ping (це примусово оновлює ARP-кеш ОС навіть якщо роутер дропає ping).
+    2) Якщо ping не відповів через WAN-фаєрвол роутера — перевіряє наявність
+       реальної MAC-адреси роутера (08-62-66-bc-98-3c) у таблиці ARP.
     """
     is_windows = platform.system().lower() == "windows"
-    cmd = (
+    creationflags = subprocess.CREATE_NO_WINDOW if is_windows else 0
+
+    # Очищаємо старий запис ARP для цієї IP, щоб не отримати хибнопозитивний кеш після зникнення 220 В
+    if is_windows:
+        subprocess.run(
+            ["arp", "-d", TAURUS_WAN_IP],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+            timeout=2,
+        )
+
+    ping_cmd = (
         ["ping", "-n", "1", "-w", "1000", TAURUS_WAN_IP]
         if is_windows
         else ["ping", "-c", "1", "-W", "1", TAURUS_WAN_IP]
     )
-    creationflags = subprocess.CREATE_NO_WINDOW if is_windows else 0
 
     try:
         res = subprocess.run(
-            cmd,
+            ping_cmd,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=creationflags,
             timeout=3,
         )
-        return res.returncode == 0
+        if res.returncode == 0:
+            return True
     except Exception:
-        return False
+        pass
 
+    # Перевіряємо ARP-таблицю: якщо роутер живий, він віддав свою MAC-адресу на ARP-запит під час ping
+    try:
+        arp_out = subprocess.check_output(
+            ["arp", "-a", TAURUS_WAN_IP] if is_windows else ["arp", "-n", TAURUS_WAN_IP],
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+            timeout=2,
+            text=True,
+            errors="ignore",
+        ).lower()
+
+        target_mac_win = TAURUS_WAN_MAC.lower().replace(":", "-")
+        target_mac_unix = TAURUS_WAN_MAC.lower().replace("-", ":")
+        if target_mac_win in arp_out or target_mac_unix in arp_out:
+            return True
+    except Exception:
+        pass
+
+    return False
 
 def load_outage_events() -> List[Dict[str, Any]]:
     if os.path.exists(HISTORY_FILE):
@@ -394,6 +548,7 @@ async def on_startup():
     asyncio.create_task(taurus_watchdog_loop())
     asyncio.create_task(batteries_watchdog_loop())
     asyncio.create_task(tuya_watchdog_loop())
+    asyncio.create_task(alerts_watchdog_loop())
 
 
 def parse_schedule_html(html: str, queue: str) -> List[int]:
@@ -573,6 +728,12 @@ async def get_climate(force: bool = Query(False)):
             except Exception:
                 pass
     return _climate_state
+
+
+@app.get("/api/alerts")
+async def get_alerts():
+    """Повертає рівень повітряної тривоги для м. Полтава (Полтавський район)."""
+    return _alerts_state
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
