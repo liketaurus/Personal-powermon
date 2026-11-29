@@ -17,6 +17,8 @@
       --red-glow: rgba(239, 68, 68, 0.35);
       --yellow: #f59e0b;
       --yellow-glow: rgba(245, 158, 11, 0.35);
+      --blue: #38bdf8;
+      --blue-glow: rgba(56, 189, 248, 0.32);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -41,11 +43,20 @@
       flex-wrap: wrap;
     }
 
+    /* Лівий стек: зверху світло, знизу тривога однакової ширини та висоти */
+    .left-stack {
+      display: grid;
+      grid-template-columns: 1fr;
+      grid-auto-rows: 1fr;
+      gap: 10px;
+    }
+
     .status-card {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 16px 24px;
+      padding: 14px 22px;
+      height: 100%;
       display: flex;
       align-items: center;
       gap: 16px;
@@ -72,9 +83,10 @@
     }
 
     .status-title {
-      font-size: 1.35rem;
+      font-size: 1.32rem;
       font-weight: 800;
       letter-spacing: 0.04em;
+      line-height: 1.15;
     }
 
     .status-card.on .status-title { color: var(--green); }
@@ -82,9 +94,82 @@
     .status-card.maybe .status-title { color: var(--yellow); }
 
     .status-sub {
-      font-size: 0.88rem;
+      font-size: 0.85rem;
       color: var(--muted);
       margin-top: 3px;
+    }
+
+    /* Віджет повітряної тривоги під статусом світла */
+    .alert-card {
+      --alert-color: var(--blue);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 22px;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+      transition: border-color 0.35s ease, background 0.35s ease;
+    }
+
+    .alert-card.none {
+      --alert-color: var(--blue);
+    }
+
+    .alert-card.yellow {
+      --alert-color: var(--yellow);
+      border-color: rgba(245, 158, 11, 0.45);
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.1) 0%, var(--panel) 65%);
+    }
+
+    .alert-card.red {
+      --alert-color: var(--red);
+      border-color: rgba(239, 68, 68, 0.55);
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.14) 0%, var(--panel) 65%);
+    }
+
+    .alert-icon-wrap {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--alert-color);
+      flex-shrink: 0;
+      transition: background 0.35s ease, color 0.35s ease;
+    }
+
+    .alert-card.yellow .alert-icon-wrap {
+      background: rgba(245, 158, 11, 0.16);
+      animation: pulse 2s infinite;
+    }
+
+    .alert-card.red .alert-icon-wrap {
+      background: rgba(239, 68, 68, 0.2);
+      animation: pulse 1.3s infinite;
+    }
+
+    .alert-icon-wrap svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .alert-title {
+      font-size: 1.08rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: var(--alert-color);
+      line-height: 1.15;
+    }
+
+    .alert-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 2px;
     }
 
     /* Окремий віджет батарей */
@@ -122,7 +207,6 @@
       50% { box-shadow: 0 0 14px rgba(239, 68, 68, 0.55); }
     }
 
-    /* Вертикальна іконка батареї */
     .bat-v-icon {
       width: 24px;
       height: 46px;
@@ -230,7 +314,7 @@
       color: #38bdf8;
     }
 
-/* Правий стек: зверху погода+час, знизу Tuya клімат однакової ширини та висоти */
+    /* Правий стек: зверху погода+час, знизу Tuya клімат однакової ширини та висоти */
     .right-stack {
       display: grid;
       grid-template-columns: 1fr;
@@ -238,7 +322,6 @@
       gap: 10px;
     }
 
-    /* Віджет погоди та годинника */
     .clock-card {
       display: flex;
       align-items: center;
@@ -297,7 +380,6 @@
       text-transform: capitalize;
     }
 
-    /* Віджет термометра Tuya у другому ряду праворуч */
     .climate-card {
       display: flex;
       align-items: center;
@@ -322,7 +404,7 @@
       padding-left: 12px;
       border-left: 1px solid var(--border);
     }
-    
+
     .home-icon {
       width: 22px;
       height: 22px;
@@ -524,7 +606,6 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* Статус роутера замість другої шкали */
     .router-status-row {
       margin-top: 12px;
       display: flex;
@@ -595,22 +676,41 @@
     }
 
     @media (max-width: 1100px) {
-      .batteries-card, .right-stack, .clock-card, .climate-card {
+      .left-stack, .status-card, .alert-card, .batteries-card, .right-stack, .clock-card, .climate-card {
         width: 100%;
+      }
+      .batteries-card, .clock-card, .climate-card {
         justify-content: space-between;
       }
-      .right-stack { align-items: stretch; }
     }
   </style>
 </head>
 <body>
   <header class="top-bar">
-    <!-- 1. Статус світла -->
-    <div id="statusCard" class="status-card on">
-      <div class="pulse-dot"></div>
-      <div>
-        <div id="statusTitle" class="status-title">ЗАВАНТАЖЕННЯ...</div>
-        <div id="statusSub" class="status-sub">м. Полтава • Черга 1.1 (poe.pl.ua)</div>
+    <!-- 1. Лівий блок: зверху світло, знизу рівень повітряної тривоги -->
+    <div class="left-stack">
+      <div id="statusCard" class="status-card on">
+        <div class="pulse-dot"></div>
+        <div>
+          <div id="statusTitle" class="status-title">ЗАВАНТАЖЕННЯ...</div>
+          <div id="statusSub" class="status-sub">м. Полтава • Черга 1.1 (poe.pl.ua)</div>
+        </div>
+      </div>
+
+      <!-- Віджет повітряної тривоги: синій гучномовець / жовтий шахед / червона ракета -->
+      <div id="alertCard" class="alert-card none" title="Повітряна тривога: м. Полтава (Полтавський район)">
+        <div id="alertIconWrap" class="alert-icon-wrap">
+          <!-- Синій гучномовець (за замовчуванням) -->
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+        </div>
+        <div>
+          <div id="alertTitle" class="alert-title">Немає тривоги</div>
+          <div id="alertSub" class="alert-sub">м. Полтава (Полтавський район)</div>
+        </div>
       </div>
     </div>
 
@@ -669,7 +769,6 @@
         </div>
       </div>
 
-      <!-- Віджет Tuya: дім (температура + вологість), зонд надворі та батарейка -->
       <div class="climate-card" id="climateCard" title="Датчик Tuya WiFi">
         <div class="climate-group">
           <svg class="home-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -734,7 +833,6 @@
         <div class="now-badge">ЗАРАЗ</div>
       </div>
 
-      <!-- Шкала графіка Полтаваобленерго -->
       <div id="slotsGrid" class="slots-grid"></div>
 
       <div class="hours-labels">
@@ -743,7 +841,6 @@
       </div>
     </div>
 
-    <!-- Іконка і статус роутера Taurus (192.168.1.53) -->
     <div class="router-status-row">
       <div id="routerIndicator" class="router-indicator" title="Роутер Taurus (192.168.1.53)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -789,6 +886,62 @@
       divPlan.className = "slot";
       divPlan.title = `План ${h1}:${m1} – ${h2}:${m2}`;
       slotsGrid.appendChild(divPlan);
+    }
+
+    const ALERT_ICONS = {
+      none: `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>`,
+      yellow: `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 2L3 19l9-4 9 4L12 2z"></path>
+          <path d="M12 2v13"></path>
+          <path d="M8 17v3"></path>
+          <path d="M16 17v3"></path>
+        </svg>`,
+      red: `
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path>
+          <path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>
+          <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"></path>
+          <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path>
+        </svg>`
+    };
+
+    async function loadAlerts() {
+      try {
+        const res = await fetch("/api/alerts");
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const card = document.getElementById("alertCard");
+        const iconWrap = document.getElementById("alertIconWrap");
+        const titleEl = document.getElementById("alertTitle");
+        const subEl = document.getElementById("alertSub");
+
+        const level = data.level || "none";
+        card.classList.remove("none", "yellow", "red");
+        card.classList.add(level);
+        iconWrap.innerHTML = ALERT_ICONS[level] || ALERT_ICONS.none;
+
+        if (level === "red") {
+          titleEl.textContent = "Червоний рівень";
+          subEl.textContent = "Тривога • м. Полтава (Полтавський р-н)";
+        } else if (level === "yellow") {
+          titleEl.textContent = "Жовтий рівень";
+          subEl.textContent = "Тривога в області • Полтавський р-н";
+        } else {
+          titleEl.textContent = "Немає тривоги";
+          subEl.textContent = "м. Полтава (Полтавський район)";
+        }
+
+        if (data.updated_at) {
+          card.title = `Статус тривоги оновлено о ${data.updated_at}`;
+        }
+      } catch (_) {}
     }
 
     function formatSignedTemp(val) {
@@ -1187,6 +1340,7 @@
       loadBatteries();
       loadWeather();
       loadClimate(true);
+      loadAlerts();
     });
 
     setInterval(updateClockAndStatus, 1000);
@@ -1197,6 +1351,7 @@
     setInterval(loadBatteries, 30000);
     setInterval(loadWeather, 15 * 60 * 1000);
     setInterval(() => loadClimate(false), 60 * 1000);
+    setInterval(loadAlerts, 5 * 1000);
 
     updateClockAndStatus();
     loadSchedule(false);
@@ -1204,6 +1359,7 @@
     loadBatteries();
     loadWeather();
     loadClimate(false);
+    loadAlerts();
   </script>
 </body>
 </html>
